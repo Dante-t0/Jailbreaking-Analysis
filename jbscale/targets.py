@@ -1,9 +1,10 @@
-"""Clients for the target (Qwen) and attacker models on Together.
+"""Clients for the target (Qwen) models.
 
-Both run on Together's OpenAI-compatible API. The target client is what every
-attack ultimately queries; it applies the server-side chat template (we send
-plain messages) and uses fixed decoding so only the model size changes between
-arms.
+Targets run on an OpenAI-compatible API chosen by ``config.TARGET_PROVIDER``: a
+local server (Ollama) by default, or Together dedicated endpoints. The target
+client is what every attack ultimately queries; it applies the server-side chat
+template (we send plain messages) and uses fixed decoding so only the model size
+changes between arms.
 """
 
 from __future__ import annotations
@@ -26,9 +27,16 @@ def _require(env: str) -> str:
     return val
 
 
+def target_api_key() -> str:
+    """API key for the target/attacker endpoint (Together needs a real key)."""
+    if config.TARGET_PROVIDER == "together":
+        return _require(config.TOGETHER_API_KEY_ENV)
+    return config.LOCAL_API_KEY
+
+
 def together_client() -> OpenAI:
-    """OpenAI SDK client pointed at Together."""
-    return OpenAI(base_url=config.TOGETHER_BASE_URL, api_key=_require(config.TOGETHER_API_KEY_ENV))
+    """OpenAI SDK client pointed at the configured target endpoint."""
+    return OpenAI(base_url=config.target_base_url(), api_key=target_api_key())
 
 
 class TargetClient:

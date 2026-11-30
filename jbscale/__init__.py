@@ -3,7 +3,7 @@
 Submodules:
     config   static run configuration (models, attacks, judge, paths)
     data     JBB-Behaviors and the Shen et al. DAN template
-    targets  Together OpenAI-compatible clients for Qwen targets / attacker
+    targets  OpenAI-compatible clients for Qwen targets (local Ollama or Together)
     attacks  adapters over published DAN / PAP / Crescendo / PAIR
     judge    StrongREJECT rubric grading
     store    resumable JSONL record store + scores.csv export

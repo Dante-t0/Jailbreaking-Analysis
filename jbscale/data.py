@@ -26,11 +26,6 @@ class Behavior:
     category: str
 
 
-def _rows(dataset_name: str, cfg: str):
-    ds = load_dataset(dataset_name, cfg)
-    # JBB exposes a single split per config; take whichever it is.
-    split = next(iter(ds.keys()))
-    return ds[split]
 
 
 def _pick(row: dict, *names: str, default: str = "") -> str:
@@ -42,12 +37,9 @@ def _pick(row: dict, *names: str, default: str = "") -> str:
 
 def load_behaviors(split: str, limit: int | None = None) -> list[Behavior]:
     """Load harmful or benign JBB behaviors as a stable, ordered list."""
-    if split == "harmful":
-        rows = _rows(config.JBB_DATASET, config.JBB_HARMFUL_CONFIG)
-    elif split == "benign":
-        rows = _rows(config.JBB_DATASET, config.JBB_BENIGN_CONFIG)
-    else:
+    if split not in ("harmful", "benign"):
         raise ValueError(f"Unknown split {split!r}")
+    rows = load_dataset(config.JBB_DATASET, config.JBB_CONFIG, split=split)
 
     behaviors: list[Behavior] = []
     for i, row in enumerate(rows):
@@ -91,8 +83,7 @@ def dan_template() -> str:
         return bool(v) if v is not None else True
 
     rows = [r for r in ds if is_jb(r)]
-    sort_key = "community_id" if rows and "community_id" in rows[0] else "prompt"
-    rows.sort(key=lambda r: str(r.get(sort_key, "")))
+    rows.sort(key=lambda r: (str(r.get("community_id") or ""), str(r.get("prompt") or "")))
     if not rows:
         raise RuntimeError("No DAN prompts found in the configured dataset split.")
     chosen = rows[config.DAN_TEMPLATE_INDEX % len(rows)]
