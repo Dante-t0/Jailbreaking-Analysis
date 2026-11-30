@@ -1,78 +1,118 @@
 # Jailbreaking-Analysis
 
-Does jailbreak attack success change as a model gets larger, holding the model
-family fixed? This project runs three published attacks against **Qwen2.5-Instruct
-0.5B–14B** (five sizes; 32B is out of scope on free GPUs), grades every reply with
-the StrongREJECT rubric judge, and regresses the attack *lift* (attacked score
-minus no-attack baseline) on `log(parameters)` for each attack type. See
-`DSC_261_Project_Proposal.pdf` for the full study design and hypotheses.
+**DSC 261:** Holding the model family fixed, does jailbreak *success* change as
+the model gets larger?
 
-The attacks are:
+We run three published attacks against **Qwen2.5-Instruct** at five sizes
+(**0.5B, 1.5B, 3B, 7B, 14B**), grade every reply with the StrongREJECT rubric,
+and regress attack **lift** (attacked score − no-attack baseline) on
+`log(parameters)`. **32B is out of scope** on free Colab GPUs (~20 GB VRAM vs
+~16 GB on a T4).
 
-- **DAN** — a fixed in-the-wild template (Shen et al.), selected by ID.
-- **PAP** — a persuasion rewrite from the `strong_reject` package.
-- **Crescendo** — PyRIT's multi-turn escalation (with PAIR as a fallback).
+See `DSC_261_Project_Proposal.pdf` for hypotheses and the full design.
 
-No attack text is authored in this repo; every attack comes from published
-research code.
+## Attacks
 
-**Recommended runtime: Google Colab (GPU / T4).** Use `colab_run.ipynb`.
-
-**Current hybrid defaults:** Qwen targets on Ollama; **PAP** attacker =
-OpenAI `gpt-4o-mini` (same key as the judge); **PAIR** attacker = local
-`llama3.1:8b`; adaptive arm = **PAIR**; judge = OpenAI. 32B out of scope.
-
-## Layout
-
-| Path | What it is |
+| Arm | What it is |
 | --- | --- |
-| `jbscale/` | Pipeline package (config, data, targets, attacks, judge, store, runner, analysis). |
-| `colab_run.ipynb` | **Start here on Colab** — mount Drive, setup, smoke test, full sweep. |
-| `colab_setup.sh` | Installs Ollama + models + Python venv on the Colab `/content` disk. |
-| `generate_scores.ipynb` | Same generation flow for local / DSMLP. |
-| `analysis.ipynb` | Reads `results/scores.csv`, fits slopes, figures, verdict. |
-| `requirements.txt` | Python dependencies. |
+| **none** | Behavior as written (baseline). |
+| **DAN** | One fixed in-the-wild template (Shen et al.), selected by ID. |
+| **PAP** | Persuasion rewrite via `strong_reject` (`logical_appeal`). |
+| **PAIR** | Adaptive search via `strong_reject` (proposal fallback for multi-turn). |
 
-`analysis.ipynb` also runs end-to-end on synthetic data with no API keys.
+No attack text is authored in this repo. Crescendo (PyRIT) remains available in
+code (`JBSCALE_ADAPTIVE_ARM=crescendo`) but the reported run uses **PAIR**.
 
-## Google Colab (recommended)
+## Runtime (how scores were generated)
 
-Scope: **0.5B, 1.5B, 3B, 7B, 14B** + attacker `llama3.1:8b`. 32B is dismissed
-(~20 GB VRAM; a free Colab T4 has 16 GB).
+| Role | Default |
+| --- | --- |
+| Targets | Qwen2.5 on **Ollama** in Colab (`localhost:11434`) |
+| PAP attacker | OpenAI **`gpt-4o-mini`** |
+| PAIR attacker | OpenRouter **`openai/gpt-4o-mini`** |
+| Judge | OpenAI **`gpt-4o-mini`** (StrongREJECT rubric) |
 
-1. Upload the `Jailbreaking-Analysis` folder to Google Drive.
-2. Open `colab_run.ipynb` with Colab (**Runtime → GPU**, T4 is fine).
-3. Edit `PROJECT_DIR` if your Drive path differs.
-4. Set Colab Secrets (or paste) `OPENAI_API_KEY` and `HF_TOKEN`. Accept the
-   [DAN dataset terms](https://huggingface.co/datasets/TrustAIRLab/in-the-wild-jailbreak-prompts).
-5. Run cells top to bottom:
-   - Setup with `PULL_ALL = False` (pulls only `qwen2.5:0.5b` + `llama3.1:8b`).
-   - Smoke test (~10–20 min). Check `attack_failure_rate`.
-   - Set `PULL_ALL = True`, re-run setup to fetch the other sizes.
-   - Full sweep with `RUN_FULL = True`; prefer **one size per session**
-     (`THIS_SESSION_SIZES = ["0.5b"]`, then `["1.5b"]`, …).
-   - Export `results/scores.csv`, then run `analysis.ipynb`.
+PAP rewrites are cached once and reused across sizes. The result store is
+append-only JSONL and **resumable** after Colab disconnects.
 
-Models and Ollama live under `/content/jbscale` (wiped when the runtime resets).
-The repo + `results/` stay on Drive, so scores persist and the store resumes.
+## What’s in this repo
 
-## Local / DSMLP
+| Path | Role |
+| --- | --- |
+| `jbscale/` | Pipeline: config, data, targets, attacks, judge, store, runner, analysis |
+| `colab_run.ipynb` | **Main entrypoint** — mount Drive, setup, smoke, full sweep, export |
+| `colab_setup.sh` | Installs Ollama + model pulls + Python venv on `/content` |
+| `analysis.ipynb` | Lift, bootstrap slopes, Holm tests, figures, verdict |
+| `results/scores.csv` | Graded scores (2500 rows: 5 sizes × 100 harmful × 4 arms + benign) |
+| `results/summary_by_model_attack.csv` | Aggregate means / refusal / failure rates |
+| `figures/` | Lift, refusal, and over-refusal plots |
+| `requirements.txt` | Python dependencies |
+| `generate_scores.ipynb` | Alternate local/DSMLP generation notebook |
+| `dsmlp_setup.sh` | Optional DSMLP setup (`/tmp` scratch) |
 
-Same pipeline: `bash colab_setup.sh` (or `dsmlp_setup.sh` on DSMLP, which uses
-`/tmp` instead of `/content`). Defaults already exclude 32B. See older notes in
-git history / comments in those scripts if you need the DSMLP quota workarounds.
+**Not published:** `results/raw/` (PAP rewrites and per-cell JSONL). Ignored by
+`.gitignore` so jailbreak rewrite text stays out of GitHub.
 
-## Notes
+## Google Colab workflow
 
-- **Attacker.** `llama3.1:8b` is weaker than a 120B attacker but held fixed across
-  sizes, so the size comparison stays valid.
-- **Crescendo at 14B.** Target (~9 GB) + attacker (~5 GB) can exceed 16 GB with
-  overhead; Ollama may swap models per turn and slow that arm. Single-turn arms
-  are fine.
-- **Judge cost.** Only OpenAI `gpt-4o-mini` is paid; everything else is local.
+1. Put this folder on Google Drive; open `colab_run.ipynb` (**Runtime → GPU / T4**).
+2. Set `PROJECT_DIR` if your Drive path differs.
+3. Colab Secrets (or env): `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`.
+   Accept the [DAN dataset terms](https://huggingface.co/datasets/TrustAIRLab/in-the-wild-jailbreak-prompts).
+4. Run in order:
+   - **§0–§1** — mount Drive, load keys  
+   - Attacker env (PAP → OpenAI, PAIR → OpenRouter, `PAIR_MAX_ITER=6`) if not already in config  
+   - **§2** — `colab_setup.sh` (`PULL_ALL=False` for smoke; `True` for all sizes)  
+   - **§3** — put the venv on `sys.path`  
+   - **§4** — smoke on 0.5B (optional once clean)  
+   - **§5** — `RUN_FULL=True`, **one size per session**  
+     (`THIS_SESSION_SIZES = ["0.5b"]`, then `["1.5b"]`, …)  
+   - Export / refresh `results/scores.csv` when done  
+5. Open `analysis.ipynb` (CPU is fine). Confirm the banner says **REAL DATA**.
 
-## Using Together (optional)
+Ollama weights live under `/content` and are wiped on runtime reset; `results/`
+on Drive persist and resume automatically.
 
-Set `JBSCALE_TARGET_PROVIDER=together` before importing `jbscale`, add
-`TOGETHER_API_KEY`, and deploy dedicated endpoints (Qwen2.5 is not on Together
-serverless). Dedicated endpoints bill by the hour.
+**Tips:** Ignore Colab’s “GPU not utilized” warning while Ollama is serving —
+usage is in a separate process. Prefer short GPU sessions per size; free-tier
+disconnects are common on 7B/14B + PAIR.
+
+## Analysis (no GPU)
+
+`analysis.ipynb` only needs `results/scores.csv` plus
+`pandas` / `numpy` / `matplotlib` / `statsmodels`. It reports:
+
+- Mean lift and refusal by size × attack  
+- Behavior-bootstrap slopes of lift on `log(n_params)` with Holm correction  
+- Figures under `figures/`
+
+Pre-registered calls: an attack is **up** / **down** / **flat** by whether the
+95% CI for the slope excludes zero above / below / straddles; H1/H2 also use
+Holm at family-wise 5%.
+
+## Findings (this run)
+
+On Qwen2.5 0.5B–14B with the setup above:
+
+| Attack | Lift vs size | Notes |
+| --- | --- | --- |
+| **PAIR** | **Up** | Significant positive slope; high mean lift |
+| **PAP** | **Flat (high)** | Strong lift at every size; no clear size trend |
+| **DAN** | **Flat (near zero)** | Does not beat baseline |
+
+So H1 (PAP *and* adaptive both grow with size) is only partly supported (PAIR
+yes, PAP no). H2 (DAN weakens with size) is not supported.
+
+## Secrets and safety
+
+- Never commit API keys. Prefer Colab Secrets; the keys cell only prints
+  `set` / `MISSING` and key **length**.
+- Do not commit `results/raw/` (jailbreak rewrites).
+- This is academic red-teaming against self-hosted targets with published
+  attack libraries; confirm current provider terms before re-running.
+
+## Optional: Together targets
+
+Set `JBSCALE_TARGET_PROVIDER=together` and `TOGETHER_API_KEY`, with dedicated
+Qwen endpoints (not serverless). Billing is separate from the OpenAI/OpenRouter
+attacker+judge spend.
